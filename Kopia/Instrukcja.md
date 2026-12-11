@@ -1,0 +1,18 @@
+# Context Master Pro
+
+Uruchom `ContextManagerApp.py` w VS Code z Pythonem, w którym jest PySide6. Do uruchomienia dwuklikiem służy **Uruchom-polaczony.cmd**. Skrypt `Porownywarka.ps1` znajduje się w tym samym folderze.
+
+Aby zbudować aktualny plik `ContextMasterPro.exe`, zamknij program i uruchom `python ZbudujExe.py` w folderze **Kopia**. Python używany do budowy musi mieć PySide6 i PyInstaller. Gotowy plik pojawi się w folderze nadrzędnym.
+
+- W **Menu PPM** widać odczyt menu otwartego prawym przyciskiem. Zaznacz akcję i kliknij **Znajdź w rejestrze**, aby wyszukać taką samą nazwę. Zapisany odczyt dostępny przy starcie ma oznaczenie i datę.
+- **Katalog obserwacji** zaczyna od najnowszego zapisu. Rozwiń listę **Najnowszy odczyt**, aby wybrać wcześniejszy skan. Dwa otwarcia tego samego menu zapisują się osobno. Historia obejmuje odczyty od wersji, która ją wprowadziła. Strzałki i linie pokazują podmenu i separatory, gdy udało się je odczytać. Odznacz opcję **Odczyt w kolejności menu**, aby zobaczyć wszystkie zaobserwowane nazwy alfabetycznie.
+- Aby zapisać zawartość podmenu, najedź na nie w menu PPM w Eksploratorze i poczekaj, aż się rozwinie. W katalogu kliknij nazwę ze strzałką lub przycisk **Rozwiń podmenu**, aby zobaczyć zapisane pozycje.
+- Starsze odczyty mogą zawierać tylko nazwy. Katalog informuje wtedy o braku układu. Ponowne otwarcie PPM w tej kategorii pozwoli zapisać układ. Dla pozycji podmenu z własnym wpisem w rejestrze przycisk **Pokaż źródło** prowadzi bezpośrednio do tego wpisu.
+- Katalog pokazuje stan powiązanego wpisu rejestru oraz możliwość usunięcia. Wyłączone wpisy z wcześniejszych odczytów znajdziesz także pod ostatnim odczytem. Gdy program wskazuje jedno źródło, możesz zobaczyć je przyciskiem **Pokaż źródło**. Dla obsługiwanych wpisów dostępne są przyciski **Włącz wpis**, **Wyłącz wpis** i **Usuń z kopią**.
+- Niebieski oznacza rozpoznane źródło Windows, fioletowy — wskazany program spoza folderu Windows. Zielony oznacza możliwość usunięcia wpisu z kopią. Bursztynowy wskazuje przypadek do sprawdzenia, a szary — wyłączenie lub niedostępność. **Źródło jeszcze nieustalone** oznacza, że akcję odczytano z menu PPM i można jej szukać w rejestrze według nazwy programu. Niektóre rozszerzenia obsługują kilka akcji jednocześnie, więc potwierdzenie wskazuje całe rozszerzenie.
+- **Rejestr menu** filtruje wpisy według kategorii, rozszerzeń, nazw i źródeł. Zaznacz wpis, aby przeczytać jego ścieżkę i polecenie. **Sprawdź w menu PPM** szuka tej nazwy w kolejnym odczycie widocznego menu.
+- W **Edytorze wpisów** dodasz polecenie lub podmenu dla bieżącego użytkownika. Aby edytować istniejące polecenie, wybierz wpis w **Rejestrze menu** i kliknij **Edytuj polecenie**. Przycisk **Cofnij dodanie** działa dla wpisów dodanych w bieżącej sesji, jeśli ich rejestracja pozostała zgodna z zapisem operacji.
+- **Zmiany** pokazują stan przed operacją i po niej. Z wyniku możesz przejść do konkretnego źródła lub sprawdzić nazwę w kolejnym menu PPM. Są też ręczne porównania ze starszym zapisem lub pomiędzy dwoma plikami JSON.
+- **Kopie rejestru** pozwalają sprawdzić sumę kontrolną i przywrócić wpis. Program wykonuje kopię przed edycją, zmianą dostępności i usunięciem istniejącej rejestracji. Do zmiany części wpisów systemowych mogą być potrzebne uprawnienia administratora.
+
+Program zapisuje katalog `obserwacje.json`, historię ostatnich 500 skanów `obserwacje.skany.jsonl` i dziennik `zmiany-polaczone.jsonl` obok pliku `ContextMasterPro.exe`. Wyświetla również starszy dziennik `zmiany.jsonl` z tego samego folderu. Zapisane stany rejestru znajdują się w folderze **Zapisane stany**, a kopie wpisów w **Backups**.
