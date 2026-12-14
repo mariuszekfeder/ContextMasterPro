@@ -4,7 +4,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from PySide6.QtCore import QThread, Signal
 
@@ -14,6 +14,7 @@ RESOURCE_DIRECTORY = Path(sys._MEIPASS) if FROZEN else Path(__file__).resolve().
 APP_DIRECTORY = Path(sys.executable).resolve().parent if FROZEN else RESOURCE_DIRECTORY.parent
 BACKEND = RESOURCE_DIRECTORY / "Porownywarka.ps1"
 DATA = Path(os.environ.get("CONTEXT_MASTER_DATA") or APP_DIRECTORY).resolve()
+MONITOR_STATE = DATA / "ostatni-stan-menu.json"
 SNAPSHOTS = DATA / "Zapisane stany"
 OBSERVATIONS = DATA / "obserwacje.json"
 OBSERVATION_SCANS = DATA / "obserwacje.skany.jsonl"
@@ -53,6 +54,29 @@ def read_snapshot(path):
             or any(not isinstance(item, dict) or not item.get("Id") for item in snapshot["Entries"])):
         raise ValueError("Plik nie jest zapisem z Porównywarki.")
     return snapshot
+
+
+def read_monitor_state():
+    try:
+        snapshot = read_snapshot(MONITOR_STATE)
+    except FileNotFoundError:
+        return None
+    if snapshot.get("Extension") or not snapshot["Entries"] or any(
+        not isinstance(entry["Id"], str) for entry in snapshot["Entries"]
+    ):
+        raise ValueError("Nieprawidłowy stan monitora menu.")
+    return snapshot
+
+
+def save_monitor_state(snapshot):
+    MONITOR_STATE.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=MONITOR_STATE.parent, delete=False) as file:
+        temporary = Path(file.name)
+    try:
+        temporary.write_text(json.dumps(snapshot, ensure_ascii=False), encoding="utf-8")
+        os.replace(temporary, MONITOR_STATE)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def capture_snapshot(extension=""):

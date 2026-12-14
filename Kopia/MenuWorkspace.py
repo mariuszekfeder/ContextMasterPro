@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 
 from PorownywarkaBridge import (
     DATA, OBSERVATIONS, OBSERVATION_SCANS, SNAPSHOTS, MenuStream, SnapshotWorker, append_history, compare_snapshots,
-    extension_for, read_history, read_snapshot,
+    extension_for, read_history, read_snapshot, read_monitor_state, save_monitor_state,
 )
 from RegistryPage import EntryOptions, registration_origin
 
@@ -47,6 +47,7 @@ class MenuWorkspace(QStackedWidget):
         self.callback = None
         self.baselines = {}
         self.live = None
+        self.saved_live = None
         self.latest_menus = {}
         self.observations = []
         self.saved_scans = {}
@@ -220,6 +221,13 @@ class MenuWorkspace(QStackedWidget):
         self.scope = QLineEdit(placeholderText="Rozszerzenie (opcjonalne)")
         self.scope.setMaximumWidth(185)
         buttons.addWidget(self.scope)
+        self.capture_buttons = []
+        tips = {
+            self.save_snapshot: "Zapisz bieżący stan rejestracji menu do pliku JSON.",
+            self.choose_baseline: "Wskaż starszy plik do porównania z bieżącym stanem.",
+            self.compare_now: "Odczytaj Windows i porównaj z wybraną bazą lub stanem z początku sesji.",
+            self.compare_files: "Porównaj dwa zapisane stany bez odczytu Windows.",
+        }
         for text, callback in (
             ("Zapisz stan", self.save_snapshot),
             ("Wybierz zapis bazowy", self.choose_baseline),
@@ -229,13 +237,26 @@ class MenuWorkspace(QStackedWidget):
             button = QPushButton(text)
             button.clicked.connect(callback)
             buttons.addWidget(button)
+            button.setToolTip(tips[callback])
+            if callback in (self.save_snapshot, self.compare_now):
+                self.capture_buttons.append(button)
         buttons.addStretch()
         layout.addLayout(buttons)
+        self.scan_status = QLabel("Trwa odczyt rejestracji menu w Windows…")
+        self.scan_status.hide()
+        layout.addWidget(self.scan_status)
         self.operation_status = QLabel("Czekam na pierwszy odczyt rejestracji menu.", wordWrap=True)
         layout.addWidget(self.operation_status)
         self.history_picker = QComboBox()
+        self.history_picker.setPlaceholderText("Wybierz zapis z historii")
+        self.manual_result = None
         self.history_picker.currentIndexChanged.connect(self.select_batch)
-        layout.addWidget(self.history_picker)
+        history_bar = QHBoxLayout()
+        history_bar.addWidget(self.history_picker, 1)
+        self.latest_button = QPushButton("Pokaż ostatnie zmiany")
+        self.latest_button.clicked.connect(lambda: self.history_picker.setCurrentIndex(0))
+        history_bar.addWidget(self.latest_button)
+        layout.addLayout(history_bar)
         self.change_status = QLabel("Brak zapisanych zmian.", wordWrap=True)
         layout.addWidget(self.change_status)
         self.changes_table = self.table(("Zmiana", "Nazwa", "Źródło"))
@@ -669,6 +690,9 @@ class MenuWorkspace(QStackedWidget):
     def capture(self, extension, callback):
         if self.worker:
             return False
+        for button in self.capture_buttons:
+            button.setEnabled(False)
+        self.scan_status.show()
         self.callback = callback
         self.worker = SnapshotWorker(extension, self)
         self.worker.finished.connect(self.finish_capture)
@@ -678,6 +702,9 @@ class MenuWorkspace(QStackedWidget):
     def finish_capture(self):
         worker, callback = self.worker, self.callback
         self.worker = self.callback = None
+        for button in self.capture_buttons:
+            button.setEnabled(True)
+        self.scan_status.hide()
         callback(worker.snapshot, worker.error)
         if worker.snapshot is not None:
             self.snapshot_ready.emit(worker.snapshot)
@@ -694,12 +721,37 @@ class MenuWorkspace(QStackedWidget):
         if error:
             self.operation_status.setText(f"Odczyt rejestracji nie powiódł się. {error}")
             return
+        if not snapshot.get("Entries") or snapshot.get("Extension"):
+            self.operation_status.setText("Pominięto pusty lub niepełny odczyt monitora.")
+            return
+        label = "Monitorowanie"
+        if self.live is None:
+            try:
+                self.saved_live = self.live = read_monitor_state()
+            except (OSError, ValueError) as exc:
+                self.operation_status.setText(f"Nie udało się odczytać poprzedniego stanu. {exc}")
+            if self.live is not None:
+                label = "Od zapisu z " + self.timestamp(self.live.get("Generated", ""))
+                self.baselines.setdefault("", (self.live, label))
         self.baselines.setdefault("", (snapshot, "Pierwszy odczyt"))
         if self.live is not None:
-            self.record(self.live, snapshot, "Monitorowanie")
-        self.live = snapshot
+            self.record(self.live, snapshot, label)
+        self.update_monitor_state(snapshot)
         if self.operation_status.text().startswith("Czekam"):
             self.operation_status.setText("Monitorowanie rejestracji jest aktywne.")
+
+    def update_monitor_state(self, snapshot):
+        self.live = snapshot
+        if self.pending_history or not snapshot.get("Entries") or snapshot.get("Extension"):
+            return
+        # The capture time changes on every poll, even when the menu is identical.
+        if self.saved_live and dict(self.saved_live, Generated=None) == dict(snapshot, Generated=None):
+            return
+        try:
+            save_monitor_state(snapshot)
+            self.saved_live = snapshot
+        except OSError as exc:
+            self.operation_status.setText(f"Nie zapisano stanu monitora. Ponowię próbę. {exc}")
 
     def record(self, before, after, label):
         rows = [row for row in compare_snapshots(before, after) if row["Change"] != "MSIX – do weryfikacji"]
@@ -733,6 +785,8 @@ class MenuWorkspace(QStackedWidget):
             if error:
                 self.operation_status.setText(f"Operacja wstrzymana. Nie udało się odczytać stanu przed zmianą. {error}")
                 return
+            if not extension:
+                self.accept_live(before, None)
             try:
                 ok, message = action()
             except (OSError, ValueError) as exc:
@@ -745,7 +799,7 @@ class MenuWorkspace(QStackedWidget):
                 else:
                     count = self.record(before, after, label)
                     if not extension:
-                        self.live = after
+                        self.update_monitor_state(after)
                     self.operation_status.setText(f"{message}   |   Wykryte różnice: {count}")
                     if count:
                         self.setCurrentIndex(2)
@@ -758,6 +812,8 @@ class MenuWorkspace(QStackedWidget):
         self.capture(extension, before_done)
 
     def refresh_history(self):
+        self.latest_button.setEnabled(bool(self.history))
+        self.manual_result = None
         self.history_picker.blockSignals(True)
         self.history_picker.clear()
         self.history_picker.addItems([
@@ -765,18 +821,43 @@ class MenuWorkspace(QStackedWidget):
             f"   |   {row.get('Extension') or 'wpisy ogólne'}   |   {len(row['Changes'])}"
             for row in self.history
         ])
+        self.history_picker.setCurrentIndex(0)
         self.history_picker.blockSignals(False)
         self.select_batch(0)
 
     def select_batch(self, index):
         if 0 <= index < len(self.history):
             batch = self.history[index]
+            if self.operation_status.text().startswith("Wynik ręcznego"):
+                self.operation_status.setText("Wyświetlam zapis z historii.")
             self.show_changes(batch["Changes"], self.history_picker.itemText(index), batch.get("Extension") or "")
+
+        elif index == len(self.history) and self.manual_result:
+            self.operation_status.setText("Wynik ręcznego porównania.")
+            self.show_changes(*self.manual_result)
+
+    def show_comparison(self, rows, title, extension):
+        if not rows and self.history:
+            # Keep the selected history visible when there are no new differences.
+            if self.history_picker.currentIndex() >= len(self.history):
+                self.history_picker.setCurrentIndex(0)
+            self.operation_status.setText(f"{title} · Brak różnic. Tabela pokazuje wybrany zapis z historii.")
+            return
+        self.manual_result = (rows, title, extension)
+        index = len(self.history)
+        self.history_picker.blockSignals(True)
+        if self.history_picker.count() > index:
+            self.history_picker.removeItem(index)
+        self.history_picker.addItem(f"Porównanie ręczne · {title} · {len(rows)}")
+        self.history_picker.setCurrentIndex(index)
+        self.history_picker.blockSignals(False)
+        self.select_batch(index)
 
     def show_changes(self, rows, title, extension=""):
         self.displayed_changes = rows
         self.displayed_extension = extension
-        self.details.clear()
+        self.changes_table.setCurrentCell(-1, -1)
+        self.show_entry(-1)
         self.change_status.setText(f"{title}   |   Różnice: {len(rows)}")
         table_rows = []
         for row in rows:
@@ -830,7 +911,7 @@ class MenuWorkspace(QStackedWidget):
                 self.operation_status.setText(str(exc))
 
         if not self.capture(extension, save):
-            self.operation_status.setText("Poczekaj na zakończenie trwającego odczytu.")
+            self.operation_status.setText("Nie zapisano pliku. Po odczycie wybierz ponownie „Zapisz stan”.")
 
     def choose_baseline(self):
         path = self.ask_snapshot("Wybierz wcześniejszy zapis bazowy")
@@ -860,10 +941,9 @@ class MenuWorkspace(QStackedWidget):
                 self.operation_status.setText("Ustawiono bazę. Ponowne porównanie pokaże późniejsze zmiany.")
                 return
             before, label = self.baselines[extension]
-            self.show_changes(compare_snapshots(before, snapshot), f"{label} → aktualny odczyt", extension)
+            self.show_comparison(compare_snapshots(before, snapshot), f"{label} → aktualny odczyt", extension)
 
-        if not self.capture(extension, compare):
-            self.operation_status.setText("Poczekaj na zakończenie trwającego odczytu.")
+        self.capture(extension, compare)
 
     def compare_files(self):
         before = self.ask_snapshot("Wybierz wcześniejszy zapis")
@@ -874,6 +954,6 @@ class MenuWorkspace(QStackedWidget):
             try:
                 before_snapshot, after_snapshot = read_snapshot(before), read_snapshot(after)
                 rows = compare_snapshots(before_snapshot, after_snapshot)
-                self.show_changes(rows, f"{before.name} → {after.name}", after_snapshot.get("Extension") or "")
+                self.show_comparison(rows, f"{before.name} → {after.name}", after_snapshot.get("Extension") or "")
             except (OSError, ValueError) as exc:
                 self.operation_status.setText(str(exc))
